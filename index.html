@@ -1,0 +1,302 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chá de Bebê do Otto — Contribuição sem taxas</title>
+  <meta name="description" content="Lista de presentes com contribuição voluntária via PIX (sem plataforma e sem taxas)." />
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span class="badge">Chá de Bebê</span>
+      <h1>Otto Krause Becker</h1>
+    </div>
+    <p class="subtitle">Mamãe: <strong>Bruna Andressa Krause Becker</strong> • Papai: <strong>Michel Becker</strong></p>
+    <p class="event">Encontro: <time datetime="2025-09-27">27/09/2025</time> • Contribuição voluntária via PIX (sem taxas)</p>
+  </header>
+
+  <div class="wrap">
+    <div class="controls">
+      <div class="search">
+        <input type="text" id="search" placeholder="Pesquisar itens (ex.: carrinho, fralda, banheira)…" />
+      </div>
+      <button id="btnExport" class="ghost">Exportar lista</button>
+      <input type="file" id="importFile" accept="application/json" hidden />
+      <button id="btnImport" class="ghost">Importar</button>
+      <button id="btnPrint" class="ghost">Imprimir</button>
+      <label style="margin-left:auto"><input type="checkbox" id="toggleEdit"> Modo edição</label>
+    </div>
+
+    <!-- ADMIN: itens e PIX -->
+    <section id="admin" class="admin">
+      <div class="third">
+        <label>Nome do item
+          <input type="text" id="itemName" placeholder="Ex.: Carrinho de bebê" />
+        </label>
+      </div>
+      <div class="third">
+        <label>Quantidade desejada
+          <input type="number" id="itemQty" min="1" step="1" value="1" />
+        </label>
+      </div>
+      <div class="third">
+        <label>Valor sugerido (R$) — opcional
+          <input type="number" id="itemPrice" min="0" step="0.01" placeholder="Ex.: 150" />
+        </label>
+      </div>
+      <div class="full">
+        <button id="btnAdd">Adicionar item</button>
+      </div>
+      <hr class="sep full">
+      <div class="half">
+        <label>Chave PIX (e-mail, CPF, telefone ou aleatória)
+          <input type="text" id="pixKey" placeholder="SUA_CHAVE_PIX_AQUI" />
+        </label>
+        <small class="hint">Esta chave e o nome abaixo aparecerão para os convidados após a confirmação.</small>
+      </div>
+      <div class="half">
+        <label>Beneficiário/Conta (ex.: Bruna A. K. Becker — Nubank)
+          <input type="text" id="pixBenef" placeholder="Nome do titular e banco" />
+        </label>
+      </div>
+    </section>
+
+    <section style="margin: 12px 0 8px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <span class="pill">Disponíveis: <strong id="statAvail">0</strong></span>
+      <span class="pill">Esgotados: <strong id="statSold">0</strong></span>
+      <span class="pill">Total sugerido: <strong id="statSuggested">R$ 0,00</strong></span>
+      <span class="pill">Comprometido: <strong id="statCommitted">R$ 0,00</strong></span>
+    </section>
+
+    <section id="list" class="grid" aria-live="polite"></section>
+  </div>
+
+  <footer class="main">
+    <p>Obrigado por participar! A contribuição é voluntária e <strong>direta</strong> por PIX ao final — sem taxas de plataforma.</p>
+  </footer>
+
+  <!-- Modal de contribuição -->
+  <dialog id="dlg" class="dialog">
+    <div class="modal">
+      <h2 id="dlgTitle">Contribuir</h2>
+      <p class="muted" id="dlgDesc"></p>
+      <div class="row" style="margin-top:8px;">
+        <label>Seu nome
+          <input type="text" id="buyerName" placeholder="Seu nome" />
+        </label>
+        <label>Qtd.
+          <input type="number" id="buyQty" min="1" step="1" value="1" />
+        </label>
+      </div>
+      <label style="display:block; margin-top:8px;">Valor que pretende contribuir (R$) — opcional
+        <input type="number" id="buyAmount" min="0" step="0.01" placeholder="Ex.: 150" />
+      </label>
+      <label style="display:block; margin-top:8px;">Mensagem (opcional)
+        <input type="text" id="buyerNote" placeholder="Ex.: Ajudo com metade do valor" />
+      </label>
+      <footer>
+        <button id="dlgCancel" class="ghost">Cancelar</button>
+        <button id="dlgOk">Confirmar</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- Modal de instruções PIX -->
+  <dialog id="pix" class="dialog">
+    <div class="modal">
+      <h2>Contribuição via PIX</h2>
+      <p id="pixInfo" class="muted"></p>
+      <div id="pixCopy" class="copy" style="margin-top:8px;"></div>
+      <small class="hint">Copie a chave e pague no seu app do banco. O site não processa o pagamento — é direto, sem taxas.</small>
+      <footer>
+        <button id="pixClose" class="ghost">Fechar</button>
+        <button id="pixCopyBtn">Copiar chave PIX</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <script>
+    const $ = (s, el=document)=> el.querySelector(s);
+    const $$ = (s, el=document)=> Array.from(el.querySelectorAll(s));
+    const storeKey = 'ottoNoFee.v1';
+    const state = { items:[], filter:'', editing:false, currentId:null, pixKey:'', pixBenef:'' };
+
+    function load(){
+      try{
+        const raw = localStorage.getItem(storeKey);
+        if(raw) Object.assign(state, JSON.parse(raw));
+      }catch{}
+      render();
+      $('#pixKey').value = state.pixKey || '';
+      $('#pixBenef').value = state.pixBenef || '';
+    }
+    function save(){ localStorage.setItem(storeKey, JSON.stringify(state)); }
+
+    function fmt(v){
+      try{ return (v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }catch{ return `R$ ${Number(v||0).toFixed(2)}`; }
+    }
+    function escapeHTML(s){ return s?.replace(/[&<>"]?/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]||c)) || ''; }
+
+    function addItem({name,qty,price}){
+      const id = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+      state.items.push({id,name,qty:Number(qty)||1,price:Number(price)||0,taken:[]});
+      save(); render();
+    }
+
+    function render(){
+      const list = $('#list'); list.innerHTML='';
+      const q = state.filter.trim().toLowerCase();
+      let items = state.items;
+      if(q) items = items.filter(it => it.name.toLowerCase().includes(q));
+      items.sort((a,b)=> a.name.localeCompare(b.name));
+      let avail=0, sold=0, suggested=0, committed=0;
+      for(const it of items){
+        const takenQty = (it.taken||[]).reduce((a,t)=>a+t.qty,0);
+        const remaining = it.qty - takenQty;
+        const card = document.createElement('article');
+        card.className='card';
+        const people = (it.taken||[]).map(t => `<strong>${escapeHTML(t.name||'Convidado')}</strong>${t.qty>1?`×${t.qty}`:''}${t.amount?` — ${fmt(t.amount)}`:''}${t.note?` <span class="muted">(${escapeHTML(t.note)})</span>`:''}`);
+        card.innerHTML = `
+          ${remaining<=0?'<div class="soldout">Esgotado</div>':''}
+          <h3>${escapeHTML(it.name)}</h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span class="pill">Qtd.: ${remaining}/${it.qty}</span>
+            <span class="pill">Valor sugerido: <strong>${fmt(it.price||0)}</strong></span>
+          </div>
+          ${people.length?`<p class="buyers">Contribuições: ${people.join(', ')}</p>`:''}
+          <div class="actions">
+            <button class="buy" data-id="${it.id}" ${remaining<=0?'disabled':''}>Escolher</button>
+            ${state.editing?`<button class="edit ghost" data-id="${it.id}">Editar</button><button class="remove ghost" data-id="${it.id}">Remover</button>`:''}
+          </div>
+        `;
+        list.appendChild(card);
+        if(remaining>0) avail++; else sold++;
+        suggested += (it.price||0) * it.qty;
+        committed += (it.taken||[]).reduce((a,t)=> a + (t.amount||0), 0);
+      }
+      $('#statAvail').textContent = avail; $('#statSold').textContent = sold;
+      $('#statSuggested').textContent = fmt(suggested); $('#statCommitted').textContent = fmt(committed);
+
+      $$('.buy').forEach(b => b.addEventListener('click', openBuy));
+      $$('.edit').forEach(b => b.addEventListener('click', editItem));
+      $$('.remove').forEach(b => b.addEventListener('click', removeItem));
+    }
+
+    // Admin
+    $('#toggleEdit').addEventListener('change', ()=>{
+      state.editing = $('#toggleEdit').checked;
+      $('#admin').classList.toggle('active', state.editing);
+      render();
+    });
+    $('#btnAdd').addEventListener('click', ()=>{
+      const name = $('#itemName').value.trim(); if(!name) return $('#itemName').focus();
+      const qty = Number($('#itemQty').value)||1;
+      const price = Number($('#itemPrice').value)||0;
+      addItem({name,qty,price});
+      $('#itemName').value=''; $('#itemQty').value='1'; $('#itemPrice').value='';
+    });
+    $('#pixKey').addEventListener('input', e=>{ state.pixKey = e.target.value.trim(); save(); });
+    $('#pixBenef').addEventListener('input', e=>{ state.pixBenef = e.target.value.trim(); save(); });
+
+    // Search / export / import / print
+    $('#search').addEventListener('input', e=>{ state.filter = e.target.value; render(); });
+    $('#btnExport').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lista-otto-sem-taxa.json'; a.click(); URL.revokeObjectURL(a.href);
+    });
+    $('#btnImport').addEventListener('click', ()=> $('#importFile').click());
+    $('#importFile').addEventListener('change', e=>{
+      const f = e.target.files?.[0]; if(!f) return;
+      const reader = new FileReader();
+      reader.onload = ()=>{ try{ const data = JSON.parse(reader.result); Object.assign(state, data); save(); render(); }catch{ alert('Arquivo inválido.'); } };
+      reader.readAsText(f); e.target.value='';
+    });
+    $('#btnPrint').addEventListener('click', ()=> window.print());
+
+    // Buy flow
+    function openBuy(ev){
+      const id = ev.currentTarget.dataset.id; state.currentId = id;
+      const it = state.items.find(x=>x.id===id); if(!it) return;
+      const remaining = it.qty - (it.taken||[]).reduce((a,t)=>a+t.qty,0);
+      $('#dlgTitle').textContent = 'Contribuir: ' + it.name;
+      $('#dlgDesc').textContent = `Disponíveis: ${remaining} de ${it.qty}. Valor sugerido por unidade: ${fmt(it.price||0)}.`;
+      $('#buyQty').max = remaining; $('#buyQty').value = Math.min(1, remaining);
+      $('#buyerName').value=''; $('#buyerNote').value=''; $('#buyAmount').value='';
+      $('#dlg').showModal();
+    }
+    function confirmBuy(){
+      const id = state.currentId; const it = state.items.find(x=>x.id===id); if(!it) return;
+      const name = $('#buyerName').value.trim();
+      const qty = Math.max(1, Math.min(Number($('#buyQty').value)||1, it.qty - (it.taken||[]).reduce((a,t)=>a+t.qty,0)));
+      const amount = Math.max(0, Number($('#buyAmount').value)||0);
+      const note = $('#buyerNote').value.trim();
+      it.taken = it.taken||[]; it.taken.push({name, qty, amount, note, at:Date.now()});
+      save(); render();
+      $('#dlg').close();
+      if(state.pixKey){
+        const total = amount || (it.price||0) * qty;
+        $('#pixInfo').innerHTML = `Use PIX com a seguinte chave para concluir sua contribuição:<br><strong>Chave:</strong> ${escapeHTML(state.pixKey)}<br><strong>Destinatário:</strong> ${escapeHTML(state.pixBenef || 'Beneficiário')}<br><strong>Valor sugerido:</strong> ${fmt(total)}.`;
+        $('#pixCopy').textContent = state.pixKey;
+        $('#pix').showModal();
+      } else {
+        alert('Contribuição registrada. Os organizadores informarão a chave PIX por mensagem.');
+      }
+    }
+    $('#dlgOk').addEventListener('click', confirmBuy);
+    $('#dlgCancel').addEventListener('click', ()=> $('#dlg').close());
+
+    // PIX modal
+    $('#pixClose').addEventListener('click', ()=> $('#pix').close());
+    $('#pixCopyBtn').addEventListener('click', async()=>{
+      try{ await navigator.clipboard.writeText($('#pixCopy').textContent); alert('Chave PIX copiada!'); }catch{}
+    });
+
+    // Edits
+    function editItem(ev){
+      const id = ev.currentTarget.dataset.id;
+      const it = state.items.find(x=>x.id===id); if(!it) return;
+      $('#itemName').value = it.name; $('#itemQty').value = it.qty; $('#itemPrice').value = it.price||0;
+      if(!$('#toggleEdit').checked){ $('#toggleEdit').checked = true; $('#toggleEdit').dispatchEvent(new Event('change')); }
+      $('#itemName').focus();
+      // Ao salvar novamente, o clique em "Adicionar item" sobrescreve, para simplificar:
+      const btn = $('#btnAdd');
+      const old = btn.onclick;
+      btn.textContent = 'Salvar alterações';
+      btn.onclick = ()=>{
+        it.name = $('#itemName').value.trim() || it.name;
+        it.qty = Number($('#itemQty').value)||it.qty;
+        it.price = Number($('#itemPrice').value)||0;
+        save(); render();
+        btn.textContent = 'Adicionar item';
+        btn.onclick = old;
+        $('#itemName').value=''; $('#itemQty').value='1'; $('#itemPrice').value='';
+      };
+    }
+    function removeItem(ev){
+      const id = ev.currentTarget.dataset.id;
+      if(!confirm('Remover este item?')) return;
+      state.items = state.items.filter(x=>x.id!==id); save(); render();
+    }
+
+    // Seed inicial se vazio
+    function seed(){
+      const base=[
+        {name:'Fraldas tamanho M (pacote)', qty:8, price:70},
+        {name:'Lenços umedecidos', qty:10, price:12},
+        {name:'Pomada antiassaduras', qty:4, price:30},
+        {name:'Toalha com capuz', qty:2, price:45},
+        {name:'Body manga curta (3-6m)', qty:4, price:35},
+        {name:'Manta macia', qty:3, price:60}
+      ];
+      for(const b of base) addItem(b);
+    }
+
+    load();
+    if(!state.items.length){ seed(); }
+  </script>
+</body>
+</html>
